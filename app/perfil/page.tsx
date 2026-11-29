@@ -148,7 +148,7 @@ export default function PerfilPage() {
       <main className="max-w-2xl mx-auto px-6 py-6">
         <div className="mb-6"><BackButton /></div>
 
-        <div className="bg-card rounded-lg border border-border p-8">
+        <div className="bg-card rounded-lg border border-border p-4 sm:p-8">
           <div className="mb-8">
             <input
               ref={inputFotoRef}
@@ -192,9 +192,9 @@ export default function PerfilPage() {
               onEdit={() => abrirModal("senha")}
             />
             <ProfileField
-              label="Perfil de risco"
+              label="Perfil comportamental"
               value={usuario.perfil_risco ? PERFIL_LABEL[usuario.perfil_risco] ?? usuario.perfil_risco : "Não definido"}
-              buttonText="Refazer teste"
+              buttonText="Refazer questionário"
               buttonVariant="primary"
               onEdit={() => router.push("/onboarding")}
             />

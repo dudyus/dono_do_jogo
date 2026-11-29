@@ -70,7 +70,7 @@ export default function OnboardingPage() {
       if (resultado.usuario) salvarUsuario(resultado.usuario)
       router.push("/")
     } catch (err) {
-      setErro(err instanceof ApiError ? err.message : "Falha ao salvar seu perfil de risco")
+      setErro(err instanceof ApiError ? err.message : "Falha ao salvar seu perfil comportamental")
       setEnviando(false)
     }
   }

@@ -1,5 +1,7 @@
 "use client"
 
+import { useId } from "react"
+
 interface AuthInputProps {
   label: string
   type?: string
@@ -15,10 +17,12 @@ export function AuthInput({
   value,
   onChange 
 }: AuthInputProps) {
+  const id = useId()
   return (
     <div className="flex flex-col gap-1">
-      <label className="text-sm text-primary">{label}</label>
+      <label htmlFor={id} className="text-sm text-primary">{label}</label>
       <input
+        id={id}
         type={type}
         placeholder={placeholder}
         value={value}

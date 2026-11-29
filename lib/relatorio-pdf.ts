@@ -1,248 +1,286 @@
 import { jsPDF } from "jspdf"
-import { autoTable } from "jspdf-autotable"
-import type { Banca, Aposta, ApostaMultipla } from "./api"
+import { autoTable, type UserOptions } from "jspdf-autotable"
+import type { BancaHistorico, EstimativaRegistro } from "./api"
+import { rotuloSelecaoSimulada } from "./utils"
 
-export type BancaHistorico = Banca & {
-  resultado_final: string
-  apostas_ganhas: number
-  apostas_perdidas: number
-  apostas: Aposta[]
-  multiplas: ApostaMultipla[]
-}
+export type { BancaHistorico } from "./api"
 
-type RGB = [number, number, number]
-
-const TEAL: RGB = [36, 140, 116]
-const CINZA: RGB = [110, 110, 110]
-const CINZA_CLARO: RGB = [235, 238, 237]
-const VERDE: RGB = [21, 128, 68]
-const VERMELHO: RGB = [188, 46, 46]
-const PRETO: RGB = [30, 30, 30]
-
+const TEAL: [number, number, number] = [20, 105, 88]
+const TEXTO: [number, number, number] = [31, 47, 43]
+const MUTED: [number, number, number] = [75, 91, 86]
 const MARGEM = 14
+const TOPO = 27
+const RODAPE = 18
+const INDISPONIVEL = "Indisponível"
+const decimal = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const percentual = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 2 })
+const dataHora = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" })
 
-function brl(v: number): string {
-  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+const RESULTADOS: Record<string, string> = {
+  PENDENTE: "Pendente", GANHA: "Ganho", PERDIDA: "Perda", CANCELADA: "Cancelamento",
 }
 
-function dataBr(iso: string | null): string {
-  if (!iso) return "-"
-  return new Date(iso).toLocaleDateString("pt-BR")
+const ENCERRAMENTOS: Record<string, string> = {
+  META_ATINGIDA: "Meta de ganho atingida",
+  LIMITE_PERDA: "Limite de perda atingido",
+  SALDO_ESGOTADO: "Saldo esgotado",
+  LIMITE_PERDA_E_SALDO_ESGOTADO: "Limite de perda atingido e saldo esgotado",
+  MANUAL: "Encerramento manual",
 }
 
-const RESULTADO_LABEL: Record<string, string> = {
-  PENDENTE: "Em andamento",
-  GANHA: "Green",
-  PERDIDA: "Red",
-  CANCELADA: "Cancelada",
+const MOTIVOS_ESTIMATIVA: Record<string, string> = {
+  SIMULACAO_MANUAL: "Simulação manual",
+  SELECAO_SEM_ESTIMATIVA: "Desfecho sem estimativa",
+  PARTIDA_FORA_DO_CONTEXTO_PRE_JOGO: "Partida fora do contexto pré-jogo",
+  HISTORICO_INSUFICIENTE: "Histórico insuficiente",
+  SEM_PROBABILIDADE_CONJUNTA: "Sem probabilidade conjunta",
+  SEM_FICHAS_INDIVIDUAIS: "Fichas comprometidas no conjunto",
 }
 
-function corResultado(r: string): RGB {
-  if (r === "GANHA") return VERDE
-  if (r === "PERDIDA") return VERMELHO
-  return CINZA
+function formatarNumero(valor: number | string | null | undefined, formato = decimal): string {
+  if (valor == null || !Number.isFinite(Number(valor))) return INDISPONIVEL
+  return formato.format(Number(valor))
 }
 
-function finalY(doc: jsPDF): number {
-  return (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY
+function saldo(valor: number | string | null | undefined, unidade: BancaHistorico["unidade_saldo"]): string {
+  const texto = formatarNumero(valor)
+  return texto === INDISPONIVEL || unidade === "LEGADO_MONETARIO" ? texto : `${texto} fichas`
 }
 
-function garantirEspaco(doc: jsPDF, y: number, necessario: number): number {
-  const alturaPagina = doc.internal.pageSize.getHeight()
-  if (y + necessario > alturaPagina - 18) {
-    doc.addPage()
-    return MARGEM
-  }
-  return y
+function dataBr(iso: string | null | undefined): string {
+  if (!iso) return INDISPONIVEL
+  // Os timestamps históricos da API sem sufixo são UTC.
+  const data = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}Z`)
+  return Number.isNaN(data.getTime()) ? INDISPONIVEL : dataHora.format(data)
+}
+
+function motivoEstimativa(registro?: EstimativaRegistro | null): string {
+  const motivo = registro?.motivo_indisponibilidade
+  return motivo ? MOTIVOS_ESTIMATIVA[motivo] ?? motivo : "Sem estimativa registrada"
+}
+
+function probabilidade(registro?: EstimativaRegistro | null): string {
+  return formatarNumero(registro?.probabilidade_estimada, percentual)
+}
+
+function descricaoEsperada(registro?: EstimativaRegistro | null): string {
+  return registro?.valor_esperado_liquido == null
+    ? `${INDISPONIVEL}\n${motivoEstimativa(registro)}`
+    : saldo(registro.valor_esperado_liquido, "FICHAS")
 }
 
 export function gerarRelatorioMensalPdf(opts: {
   usuarioNome: string
   periodoLabel: string
   bancas: BancaHistorico[]
+  sessaoIndividual?: boolean
 }): void {
-  const { usuarioNome, periodoLabel, bancas } = opts
+  const { usuarioNome, periodoLabel, sessaoIndividual } = opts
+  const bancas = opts.bancas.filter((b) => b.status === "FECHADA").sort((a, b) =>
+    (b.data_fechamento ?? "").localeCompare(a.data_fechamento ?? "") || b.id - a.id,
+  )
+  if (bancas.length === 0) return
+
   const doc = new jsPDF({ unit: "mm", format: "a4" })
+  doc.setProperties({ title: "Relatório educativo de desempenho", author: "Dono do Jogo" })
   const largura = doc.internal.pageSize.getWidth()
+  const altura = doc.internal.pageSize.getHeight()
+  const larguraUtil = largura - 2 * MARGEM
+  let y = TOPO
 
-  doc.setFillColor(...TEAL)
-  doc.rect(0, 0, largura, 26, "F")
-  doc.setTextColor(255, 255, 255)
-  doc.setFont("helvetica", "bold")
-  doc.setFontSize(17)
-  doc.text("Dono do Jogo", MARGEM, 12)
-  doc.setFont("helvetica", "normal")
-  doc.setFontSize(10.5)
-  doc.text("Relatório mensal da banca", MARGEM, 19)
-  doc.setFontSize(9)
-  doc.text(periodoLabel, largura - MARGEM, 12, { align: "right" })
-  doc.text(`Gerado em ${new Date().toLocaleString("pt-BR")}`, largura - MARGEM, 19, { align: "right" })
+  function pagina() {
+    doc.addPage()
+    y = TOPO
+  }
 
-  let y = 34
-  doc.setTextColor(...PRETO)
-  doc.setFontSize(10)
-  doc.text(`Apostador: ${usuarioNome}`, MARGEM, y)
-  y += 8
+  function reservar(alturaNecessaria: number) {
+    if (y + alturaNecessaria > altura - RODAPE) pagina()
+  }
 
-  const totalBancas = bancas.length
-  const saldoInicialTotal = bancas.reduce((s, b) => s + Number(b.saldo_inicial), 0)
-  const saldoFinalTotal = bancas.reduce((s, b) => s + Number(b.saldo_atual), 0)
-  const resultadoPeriodo = saldoFinalTotal - saldoInicialTotal
-  const ganhas = bancas.reduce((s, b) => s + b.apostas_ganhas, 0)
-  const perdidas = bancas.reduce((s, b) => s + b.apostas_perdidas, 0)
-  const taxaAcerto = ganhas + perdidas > 0 ? (ganhas / (ganhas + perdidas)) * 100 : 0
-  const totalApostado = bancas.reduce((s, b) => {
-    const simples = b.apostas.reduce((acc, a) => acc + (a.valor ?? 0), 0)
-    const multiplas = b.multiplas.reduce((acc, m) => acc + Number(m.valor), 0)
-    return s + simples + multiplas
-  }, 0)
-
-  doc.setFont("helvetica", "bold")
-  doc.setFontSize(12.5)
-  doc.setTextColor(...TEAL)
-  doc.text("Resumo geral", MARGEM, y)
-  y += 3
-
-  autoTable(doc, {
-    startY: y,
-    theme: "plain",
-    margin: { left: MARGEM, right: MARGEM },
-    styles: { fontSize: 9.5, cellPadding: { top: 1.6, bottom: 1.6, left: 0, right: 2 }, textColor: PRETO },
-    columnStyles: {
-      0: { fontStyle: "bold", cellWidth: 55 },
-      2: { fontStyle: "bold", cellWidth: 55 },
-    },
-    body: [
-      ["Bancas no período", String(totalBancas), "Total apostado", brl(totalApostado)],
-      ["Saldo inicial total", brl(saldoInicialTotal), "Apostas Green / Red", `${ganhas} / ${perdidas}`],
-      ["Saldo final total", brl(saldoFinalTotal), "Taxa de acerto", `${taxaAcerto.toFixed(1)}%`],
-      ["Resultado do período", brl(resultadoPeriodo), "", ""],
-    ],
-    didParseCell: (data) => {
-      if (data.row.index === 3 && data.column.index === 1) {
-        data.cell.styles.textColor = resultadoPeriodo >= 0 ? VERDE : VERMELHO
-        data.cell.styles.fontStyle = "bold"
-      }
-    },
-  })
-
-  y = finalY(doc) + 10
-
-  const bancasOrdenadas = [...bancas].sort((a, b) => {
-    const da = a.data_fechamento ?? a.data_criacao ?? ""
-    const db = b.data_fechamento ?? b.data_criacao ?? ""
-    return db.localeCompare(da)
-  })
-
-  for (const banca of bancasOrdenadas) {
-    y = garantirEspaco(doc, y, 26)
-
+  function titulo(texto: string, principal = false) {
+    reservar(28)
     doc.setFont("helvetica", "bold")
-    doc.setFontSize(11)
+    doc.setFontSize(principal ? 16 : 11)
     doc.setTextColor(...TEAL)
-    doc.text(`Banca fechada em ${dataBr(banca.data_fechamento ?? banca.data_criacao)}`, MARGEM, y)
+    doc.text(texto, MARGEM, y + (principal ? 6 : 4))
+    y += principal ? 11 : 7
+  }
 
-    doc.setFontSize(9.5)
-    doc.setTextColor(...corResultado(banca.resultado_final === "Green" ? "GANHA" : banca.resultado_final === "Red" ? "PERDIDA" : ""))
-    doc.setFont("helvetica", "bold")
-    doc.text(banca.resultado_final, doc.internal.pageSize.getWidth() - MARGEM, y, { align: "right" })
-    y += 5
+  function paragrafo(texto: string) {
+    doc.setFont("helvetica", "normal")
+    doc.setFontSize(9)
+    doc.setTextColor(...MUTED)
+    const linhas: string[] = doc.splitTextToSize(texto, larguraUtil)
+    for (const linha of linhas) {
+      reservar(4.6)
+      doc.text(linha, MARGEM, y + 3)
+      y += 4.6
+    }
+    y += 2
+  }
 
+  function tabela(cabecalho: string[], linhas: string[][], colunas?: UserOptions["columnStyles"]) {
     autoTable(doc, {
       startY: y,
-      theme: "grid",
-      margin: { left: MARGEM, right: MARGEM },
-      styles: { fontSize: 8.5, cellPadding: 1.4, textColor: PRETO },
-      headStyles: { fillColor: CINZA_CLARO, textColor: PRETO, fontStyle: "bold" },
-      head: [["Saldo inicial", "Saldo final", "Meta", "Stop loss"]],
-      body: [[
-        brl(Number(banca.saldo_inicial)),
-        brl(Number(banca.saldo_atual)),
-        banca.meta_diaria != null ? brl(Number(banca.meta_diaria)) : "-",
-        banca.stop_loss != null ? brl(Number(banca.stop_loss)) : "-",
-      ]],
+      theme: "striped",
+      margin: { top: TOPO, bottom: RODAPE, left: MARGEM, right: MARGEM },
+      styles: { font: "helvetica", fontSize: 8.5, cellPadding: { top: 1.6, bottom: 1.6, left: 1.7, right: 1.7 }, textColor: TEXTO, overflow: "linebreak" },
+      headStyles: { fillColor: TEAL, textColor: [255, 255, 255], fontStyle: "bold" },
+      showHead: "everyPage",
+      rowPageBreak: "avoid",
+      columnStyles: colunas,
+      head: [cabecalho],
+      body: linhas,
     })
-    y = finalY(doc) + 3
+    y = (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 5
+  }
 
-    if (banca.apostas.length > 0) {
-      autoTable(doc, {
-        startY: y,
-        theme: "striped",
-        margin: { left: MARGEM, right: MARGEM },
-        styles: { fontSize: 8.5, cellPadding: 1.4, textColor: PRETO },
-        headStyles: { fillColor: TEAL, textColor: [255, 255, 255], fontStyle: "bold" },
-        head: [["Aposta simples", "Odd", "Valor", "Lucro/Prejuízo", "Resultado"]],
-        body: banca.apostas.map((a) => [
-          a.tipo_aposta,
-          a.odd != null ? a.odd.toFixed(2) : "-",
-          a.valor != null ? brl(a.valor) : "-",
-          a.lucro_prejuizo != null ? brl(a.lucro_prejuizo) : "-",
-          RESULTADO_LABEL[a.resultado] ?? a.resultado,
-        ]),
-        didParseCell: (data) => {
-          if (data.section === "body" && data.column.index === 4) {
-            data.cell.styles.textColor = corResultado(banca.apostas[data.row.index].resultado)
-            data.cell.styles.fontStyle = "bold"
-          }
-          if (data.section === "body" && data.column.index === 3) {
-            const lp = banca.apostas[data.row.index].lucro_prejuizo
-            if (lp != null) data.cell.styles.textColor = lp >= 0 ? VERDE : VERMELHO
-          }
-        },
-      })
-      y = finalY(doc) + 3
+  function medidas(linhas: string[][]) {
+    tabela(["Indicador", "Valor"], linhas, { 0: { cellWidth: 94, fontStyle: "bold" } })
+  }
+
+  titulo("Relatório educativo de desempenho", true)
+  titulo("Identificação")
+  medidas([
+    ["Participante", usuarioNome],
+    ["Período analisado", periodoLabel],
+    ["Data de emissão (Brasília)", dataHora.format(new Date())],
+    ["Sessões incluídas", String(bancas.length)],
+  ])
+  paragrafo("Fichas virtuais para fins educativos, sem valor monetário. As sessões são identificadas abaixo pelo número de registro.")
+
+  const grupos = [
+    { titulo: "Sessões com fichas virtuais", unidade: "FICHAS" },
+    { titulo: "Registros monetários legados", unidade: "LEGADO_MONETARIO" },
+  ] as const
+
+  for (const grupo of grupos) {
+    const sessoes = bancas.filter((b) => b.unidade_saldo === grupo.unidade)
+    if (!sessoes.length) continue
+
+    if (grupo.unidade === "LEGADO_MONETARIO" && bancas.some((b) => b.unidade_saldo === "FICHAS")) pagina()
+    titulo(grupo.titulo)
+    if (grupo.unidade === "LEGADO_MONETARIO") {
+      paragrafo("Valores na unidade monetária original, sem conversão para fichas. Comparação estatística e indicadores comportamentais de fichas não se aplicam a estes registros.")
     }
 
-    for (const multipla of banca.multiplas) {
-      y = garantirEspaco(doc, y, 20)
-      autoTable(doc, {
-        startY: y,
-        theme: "striped",
-        margin: { left: MARGEM, right: MARGEM },
-        styles: { fontSize: 8.5, cellPadding: 1.4, textColor: PRETO },
-        headStyles: { fillColor: TEAL, textColor: [255, 255, 255], fontStyle: "bold" },
-        head: [[
-          `Múltipla — odd total ${Number(multipla.odd_total).toFixed(2)} — valor ${brl(Number(multipla.valor))}`,
-          "Odd",
-          RESULTADO_LABEL[multipla.resultado] ?? multipla.resultado,
-        ]],
-        body: multipla.itens.map((item) => [
-          item.tipo_aposta,
-          item.odd.toFixed(2),
-          RESULTADO_LABEL[item.resultado] ?? item.resultado,
-        ]),
-        didParseCell: (data) => {
-          if (data.section === "body" && data.column.index === 2) {
-            data.cell.styles.textColor = corResultado(multipla.itens[data.row.index].resultado)
-            data.cell.styles.fontStyle = "bold"
-          }
-        },
-      })
-      y = finalY(doc) + 3
-    }
+    for (const banca of sessoes) {
+      reservar(38)
+      titulo(`Sessão #${banca.id}`, true)
+      titulo("Resumo do desempenho")
+      const simulacoes = [...banca.apostas, ...banca.multiplas]
+      const canceladas = simulacoes.filter((a) => a.resultado === "CANCELADA").length
+      const unidade = banca.unidade_saldo
+      const quantidade = (valor: number | null | undefined) => valor == null ? INDISPONIVEL : String(valor)
+      medidas([
+        ["Início (Brasília)", dataBr(banca.data_criacao)],
+        ["Encerramento (Brasília)", dataBr(banca.data_fechamento)],
+        ["Motivo do encerramento", banca.motivo_encerramento ? ENCERRAMENTOS[banca.motivo_encerramento] ?? banca.motivo_encerramento : INDISPONIVEL],
+        ["Saldo inicial", saldo(banca.saldo_inicial, unidade)],
+        ["Saldo final", saldo(banca.saldo_atual, unidade)],
+        ["Meta de ganho", saldo(banca.meta_diaria, unidade)],
+        ["Limite de perda", saldo(banca.stop_loss, unidade)],
+        ["Resultado líquido realizado da sessão", saldo(banca.comparacao_retrospectiva?.resultado_liquido_sessao ?? banca.resultado_realizado, unidade)],
+        ["Simulações registradas", String(simulacoes.length)],
+        ["Ganhos / perdas / cancelamentos", `${banca.apostas_ganhas} / ${banca.apostas_perdidas} / ${canceladas}`],
+      ])
 
-    if (banca.apostas.length === 0 && banca.multiplas.length === 0) {
-      doc.setFont("helvetica", "normal")
-      doc.setFontSize(9)
-      doc.setTextColor(...CINZA)
-      doc.text("Nenhuma aposta registrada nesta banca.", MARGEM, y + 2)
-      y += 6
-    }
+      if (unidade === "FICHAS") {
+        titulo("Comparação estatística")
+        const comparacao = banca.comparacao_retrospectiva
+        if (!comparacao?.simulacoes_calculaveis) {
+          paragrafo("Comparação indisponível. Resultado esperado, observado e diferença exigem pelo menos uma simulação com estimativa calculável e resultado liquidado.")
+        }
+        medidas([
+          ["Resultado líquido esperado nas elegíveis", saldo(comparacao?.resultado_esperado_elegivel, unidade)],
+          ["Resultado líquido observado nas mesmas simulações", saldo(comparacao?.resultado_observado_elegivel, unidade)],
+          ["Diferença entre observado e esperado", saldo(comparacao?.diferenca_observado_esperado, unidade)],
+          ["Simulações com expectativa calculável", quantidade(comparacao?.simulacoes_calculaveis)],
+          ["Simulações liquidadas sem dados suficientes", quantidade(comparacao?.simulacoes_sem_dados)],
+          ["Cobertura estatística", formatarNumero(comparacao?.cobertura, percentual)],
+        ])
 
-    y += 6
+        titulo("Análise comportamental")
+        const analise = banca.analise_comportamental
+        medidas([
+          ["Aumentos após perdas confirmadas", quantidade(analise?.aumentos_apos_perdas)],
+          ["Exposição individual máxima", formatarNumero(analise?.maior_exposicao_individual, percentual)],
+          ["Exposição individual média", formatarNumero(analise?.exposicao_media, percentual)],
+          ["Maior sequência de perdas", quantidade(analise?.maior_sequencia_perdas)],
+          ["Maior exposição simultânea", saldo(analise?.maior_exposicao_simultanea, unidade)],
+        ])
+
+        titulo("Observações educativas")
+        for (const observacao of analise?.observacoes ?? []) paragrafo(observacao)
+      }
+
+      titulo("Histórico detalhado")
+      if (!simulacoes.length) paragrafo("Nenhuma simulação registrada nesta sessão.")
+      const colunas = { 0: { cellWidth: 42 }, 1: { cellWidth: 21 }, 2: { cellWidth: 25 }, 3: { cellWidth: 23 }, 4: { cellWidth: 22 }, 5: { cellWidth: 25 }, 6: { cellWidth: 24 } }
+      const cabecalho = ["Simulação e registro", "Valor", "Multiplicador", "Resultado", "Líquido", "Prob. registrada", "Esperado líquido"]
+      if (banca.apostas.length) {
+        tabela(cabecalho, banca.apostas.map((a) => [
+          `Simples #${a.id}\n${rotuloSelecaoSimulada(a.tipo_aposta, a.partida_id)}\n${dataBr(a.estimativa_registro?.registrado_em ?? a.data)}`,
+          saldo(a.estimativa_registro?.fichas_comprometidas ?? a.valor, unidade),
+          formatarNumero(a.estimativa_registro?.multiplicador ?? a.odd),
+          RESULTADOS[a.resultado] ?? a.resultado,
+          saldo(a.lucro_prejuizo, unidade),
+          probabilidade(a.estimativa_registro),
+          descricaoEsperada(a.estimativa_registro),
+        ]), colunas)
+      }
+
+      for (const multipla of banca.multiplas) {
+        reservar(31)
+        const registro = multipla.estimativa_registro
+        const original = registro?.multiplicador
+        const multiplicador = original != null && Number(original) !== multipla.odd_total
+          ? `${formatarNumero(original)} inicial\n${formatarNumero(multipla.odd_total)} final`
+          : formatarNumero(original ?? multipla.odd_total)
+        tabela(cabecalho, [[
+          `Múltipla #${multipla.id}\n${dataBr(registro?.registrado_em ?? multipla.data)}`,
+          saldo(registro?.fichas_comprometidas ?? multipla.valor, unidade),
+          multiplicador,
+          RESULTADOS[multipla.resultado] ?? multipla.resultado,
+          saldo(multipla.lucro_prejuizo, unidade),
+          probabilidade(registro),
+          descricaoEsperada(registro),
+        ]], colunas)
+        if (multipla.itens.length) {
+          reservar(22)
+          tabela([`Seleções da múltipla #${multipla.id}`, "Multiplicador", "Resultado", "Probabilidade registrada"], multipla.itens.map((i) => [
+            `#${i.id} ${rotuloSelecaoSimulada(i.tipo_aposta, i.partida_id)}`,
+            formatarNumero(i.estimativa_registro?.multiplicador ?? i.odd),
+            RESULTADOS[i.resultado] ?? i.resultado,
+            i.estimativa_registro?.probabilidade_estimada == null
+              ? `${INDISPONIVEL}: ${motivoEstimativa(i.estimativa_registro)}`
+              : probabilidade(i.estimativa_registro),
+          ]))
+        }
+      }
+      y += 5
+    }
   }
 
   const totalPaginas = doc.getNumberOfPages()
   for (let i = 1; i <= totalPaginas; i++) {
     doc.setPage(i)
-    const alturaPagina = doc.internal.pageSize.getHeight()
+    doc.setFillColor(...TEAL)
+    doc.rect(0, 0, largura, 19, "F")
+    doc.setFont("helvetica", "bold")
+    doc.setFontSize(14)
+    doc.setTextColor(255, 255, 255)
+    doc.text("Dono do Jogo", MARGEM, 12)
+    doc.setFontSize(9)
+    doc.text("Análise retrospectiva", largura - MARGEM, 12, { align: "right" })
     doc.setFont("helvetica", "normal")
     doc.setFontSize(8)
-    doc.setTextColor(...CINZA)
-    doc.text("Dono do Jogo — relatório gerado automaticamente", MARGEM, alturaPagina - 10)
-    doc.text(`Página ${i} de ${totalPaginas}`, largura - MARGEM, alturaPagina - 10, { align: "right" })
+    doc.setTextColor(...MUTED)
+    doc.text("Dono do Jogo | Relatório educativo", MARGEM, altura - 9)
+    doc.text(`Página ${i} de ${totalPaginas}`, largura - MARGEM, altura - 9, { align: "right" })
   }
 
-  const nomeArquivo = `relatorio-banca-${periodoLabel.toLowerCase().replace(/\s+/g, "-")}.pdf`
-  doc.save(nomeArquivo)
+  const sufixo = sessaoIndividual ? `sessao-${bancas[0].id}` : periodoLabel.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-")
+  doc.save(`relatorio-educativo-${sufixo}.pdf`)
 }
+

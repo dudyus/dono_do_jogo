@@ -5,21 +5,27 @@ import type { Usuario } from "./api"
 const KEY_USUARIO = "ddj_usuario"
 const KEY_TOKEN = "ddj_token"
 
-export function salvarSessao(usuario: Usuario, token: string) {
-  if (typeof window === "undefined") return
-  localStorage.setItem(KEY_USUARIO, JSON.stringify(usuario))
-  localStorage.setItem(KEY_TOKEN, token)
+function armazenamentoAtual() {
+  return sessionStorage.getItem(KEY_USUARIO) != null ? sessionStorage : localStorage
 }
 
-/** @deprecated use salvarSessao */
+export function salvarSessao(usuario: Usuario, token: string, manterConectado = true) {
+  if (typeof window === "undefined") return
+  logout()
+  const armazenamento = manterConectado ? localStorage : sessionStorage
+  armazenamento.setItem(KEY_USUARIO, JSON.stringify(usuario))
+  armazenamento.setItem(KEY_TOKEN, token)
+}
+
+/** Atualiza o perfil sem alterar a escolha de persistência da sessão. */
 export function salvarUsuario(usuario: Usuario) {
   if (typeof window === "undefined") return
-  localStorage.setItem(KEY_USUARIO, JSON.stringify(usuario))
+  armazenamentoAtual().setItem(KEY_USUARIO, JSON.stringify(usuario))
 }
 
 export function getUsuario(): Usuario | null {
   if (typeof window === "undefined") return null
-  const raw = localStorage.getItem(KEY_USUARIO)
+  const raw = armazenamentoAtual().getItem(KEY_USUARIO)
   if (!raw) return null
   try {
     return JSON.parse(raw) as Usuario
@@ -30,7 +36,7 @@ export function getUsuario(): Usuario | null {
 
 export function getToken(): string | null {
   if (typeof window === "undefined") return null
-  return localStorage.getItem(KEY_TOKEN)
+  return armazenamentoAtual().getItem(KEY_TOKEN)
 }
 
 export function getUsuarioId(): number | null {
@@ -39,6 +45,8 @@ export function getUsuarioId(): number | null {
 
 export function logout() {
   if (typeof window === "undefined") return
-  localStorage.removeItem(KEY_USUARIO)
-  localStorage.removeItem(KEY_TOKEN)
+  for (const armazenamento of [sessionStorage, localStorage]) {
+    armazenamento.removeItem(KEY_USUARIO)
+    armazenamento.removeItem(KEY_TOKEN)
+  }
 }

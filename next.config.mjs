@@ -1,9 +1,6 @@
 const nextConfig = {
   devIndicators: false,
-
-  typescript: {
-    ignoreBuildErrors: true,
-  },
+  agentRules: false,
 
   images: {
     unoptimized: true,

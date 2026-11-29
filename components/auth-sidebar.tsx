@@ -16,23 +16,23 @@ export function AuthSidebar({
   ctaHref,
 }: AuthSidebarProps) {
   return (
-    <div className="flex flex-col items-center justify-center bg-primary p-12 text-center">
+    <div className="flex flex-col items-center justify-center bg-primary px-5 py-7 sm:p-12 text-center">
       
-      <h1 className="text-5xl font-bold text-white mb-6 text-balance leading-tight">
+      <h1 className="text-3xl font-bold text-primary-foreground mb-3 sm:text-5xl sm:mb-6 text-balance leading-tight">
         {title}
       </h1>
 
-      <p className="text-white/90 text-xl mb-12 max-w-md leading-relaxed">
+      <p className="text-primary-foreground text-base mb-4 sm:text-xl sm:mb-12 max-w-md leading-relaxed">
         {subtitle}
       </p>
 
-      <p className="text-white/80 text-base mb-4 mt-12">
+      <p className="text-primary-foreground text-base mb-3 sm:mb-4 sm:mt-12">
         {ctaText}
       </p>
 
       <Link
         href={ctaHref}
-        className="w-full max-w-xs bg-white text-primary py-3 rounded-md font-medium hover:bg-white/90 transition-colors"
+        className="w-full max-w-xs bg-primary-foreground text-primary py-3 rounded-md font-medium hover:bg-primary-foreground/90 transition-colors"
       >
         {ctaButtonText}
       </Link>

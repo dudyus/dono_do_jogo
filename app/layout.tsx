@@ -7,8 +7,8 @@ const _geist = Geist({ subsets: ["latin"] });
 const _geistMono = Geist_Mono({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: 'Dono do Jogo - Apostas Esportivas',
-  description: 'Melhores apostas do dia para jogos de futebol',
+  title: 'Dono do Jogo - Simulação esportiva',
+  description: 'Estude probabilidade, risco e incerteza em simulações esportivas com fichas virtuais.',
   generator: 'v0.app',
 }
 

@@ -1,5 +1,7 @@
 "use client"
 
+import { useId } from "react"
+
 interface ProfileFieldProps {
   label: string
   value: string
@@ -17,13 +19,15 @@ export function ProfileField({
   buttonVariant = "primary",
   onEdit,
 }: ProfileFieldProps) {
+  const id = useId()
   const displayValue = type === "password" ? "•".repeat(12) : value
 
   return (
-    <div className="flex flex-row items-end gap-3">
-      <div className="flex-1">
-        <label className="block text-sm text-primary mb-2">{label}</label>
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:gap-3">
+      <div className="min-w-0 flex-1">
+        <label htmlFor={id} className="block text-sm text-primary mb-2">{label}</label>
         <input
+          id={id}
           type={type}
           value={displayValue}
           readOnly
@@ -32,7 +36,7 @@ export function ProfileField({
       </div>
       <button
         onClick={onEdit}
-        className={`px-4 py-2.5 rounded-md text-sm font-medium transition-colors whitespace-nowrap ${
+        className={`self-start sm:self-auto px-2 sm:px-4 py-2.5 rounded-md text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
           buttonVariant === "warning"
             ? "bg-amber-600 hover:bg-amber-700 text-white"
             : "bg-primary hover:bg-primary/80 text-primary-foreground"
