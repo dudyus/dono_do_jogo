@@ -7,6 +7,7 @@ import { Header } from "@/components/header"
 import { MobileNav } from "@/components/mobile-nav"
 import { BackButton } from "@/components/back-button"
 import { HistoryTable, type HistoryItem } from "@/components/history-table"
+import { chaveDataPartida, formatarDataPartida, rotuloSelecaoSimulada } from "@/lib/utils"
 import { getUsuario, getUsuarioId } from "@/lib/auth"
 import { api, ApiError } from "@/lib/api"
 import { gerarRelatorioMensalPdf, type BancaHistorico } from "@/lib/relatorio-pdf"
@@ -15,20 +16,14 @@ const ITENS_POR_PAGINA = 10
 
 const MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"]
 
-function brl(v: number | null) {
-  return (v ?? 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
-}
-
-function dataCurta(iso: string | null) {
-  if (!iso) return "-"
-  const d = new Date(iso)
-  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`
+function saldoLabel(v: number | null, unidade: "FICHAS" | "LEGADO_MONETARIO") {
+  const valor = (v ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })
+  return unidade === "FICHAS" ? `${valor} fichas` : `${valor} · legado não convertido`
 }
 
 function mesAnoChave(iso: string | null): string {
-  if (!iso) return "sem-data"
-  const d = new Date(iso)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
+  const chave = chaveDataPartida(iso)
+  return /^\d{4}-\d{2}-\d{2}$/.test(chave) ? chave.slice(0, 7) : "sem-data"
 }
 
 function mesAnoLabel(chave: string): string {
@@ -78,14 +73,20 @@ export default function HistoricoPage() {
   const todos = useMemo<ItemFull[]>(
     () =>
       bancasRaw.map((b) => ({
-        date: dataCurta(b.data_fechamento ?? b.data_criacao),
-        bancaInicial: brl(b.saldo_inicial),
-        bancaFinal: brl(b.saldo_atual),
-        meta: brl(b.meta_diaria),
-        stopLoss: brl(b.stop_loss),
-        status: b.resultado_final as HistoryItem["status"],
+        id: b.id,
+        date: formatarDataPartida(b.data_fechamento ?? b.data_criacao) || "-",
+        bancaInicial: saldoLabel(b.saldo_inicial, b.unidade_saldo),
+        bancaFinal: saldoLabel(b.saldo_atual, b.unidade_saldo),
+        meta: saldoLabel(b.meta_diaria, b.unidade_saldo),
+        stopLoss: saldoLabel(b.stop_loss, b.unidade_saldo),
+        unidade: b.unidade_saldo,
+        status: "FECHADA",
+        resultadoFinal: b.resultado_final,
+        motivoEncerramento: b.motivo_encerramento,
+        analiseComportamental: b.analise_comportamental,
+        comparacao: b.comparacao_retrospectiva ?? null,
         bets: b.apostas.map((a) => ({
-          name: a.tipo_aposta,
+          name: rotuloSelecaoSimulada(a.tipo_aposta, a.partida_id),
           odd: a.odd != null ? a.odd.toFixed(2).replace(".", ",") : undefined,
           value: a.valor != null ? a.valor.toFixed(2) : undefined,
           resultado: a.resultado,
@@ -95,7 +96,7 @@ export default function HistoricoPage() {
           valor: m.valor.toFixed(2),
           resultado: m.resultado,
           itens: m.itens.map((item) => ({
-            name: item.tipo_aposta,
+            name: rotuloSelecaoSimulada(item.tipo_aposta, item.partida_id),
             odd: item.odd.toFixed(2),
             resultado: item.resultado,
           })),
@@ -120,13 +121,16 @@ export default function HistoricoPage() {
     return bancasRaw.filter((b) => b.mesAno === mesFiltro)
   }, [bancasRaw, mesFiltro])
 
-  const gerarPdf = () => {
+  const gerarPdf = (sessaoId?: number) => {
     const usuario = getUsuario()
-    if (!usuario || bancasFiltradasRaw.length === 0) return
+    const bancas = sessaoId == null ? bancasFiltradasRaw : bancasRaw.filter((b) => b.id === sessaoId)
+    if (!usuario || bancas.length === 0) return
     gerarRelatorioMensalPdf({
       usuarioNome: usuario.nome,
-      periodoLabel: mesFiltro === "todos" ? "Todos os períodos" : mesAnoLabel(mesFiltro),
-      bancas: bancasFiltradasRaw,
+      periodoLabel: sessaoId == null && mesFiltro === "todos" ? "Todos os períodos"
+        : mesAnoLabel(sessaoId == null ? mesFiltro : bancas[0].mesAno),
+      bancas,
+      sessaoIndividual: sessaoId != null,
     })
   }
 
@@ -145,7 +149,7 @@ export default function HistoricoPage() {
     <div className="min-h-screen bg-background">
       <Header />
 
-      <main className="px-8 py-6 pb-8">
+      <main className="px-4 py-6 pb-8 sm:px-8">
         <BackButton />
 
         <div className="max-w-4xl mx-auto mt-4">
@@ -184,7 +188,7 @@ export default function HistoricoPage() {
                   </div>
 
                   <button
-                    onClick={gerarPdf}
+                    onClick={() => gerarPdf()}
                     disabled={bancasFiltradasRaw.length === 0}
                     className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-40"
                   >
@@ -194,7 +198,7 @@ export default function HistoricoPage() {
                 </div>
               )}
 
-              <HistoryTable items={itensPagina} />
+              <HistoryTable items={itensPagina} onExport={gerarPdf} />
 
               {totalPaginas > 1 && (
                 <div className="flex items-center justify-center gap-2 mt-4">

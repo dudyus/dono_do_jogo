@@ -37,9 +37,11 @@ export function UserDropdown() {
     <div className="relative">
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-3"
+        aria-label={nome || "Menu da conta"}
+        aria-expanded={isOpen}
+        className="flex items-center gap-2 sm:gap-3"
       >
-        <span className="text-sm text-foreground">{nome}</span>
+        <span className="max-w-24 truncate text-sm text-foreground sm:max-w-48">{nome}</span>
         <Avatar className="w-8 h-8">
           <AvatarImage src={usuario?.foto_perfil ?? undefined} alt={nome} />
           <AvatarFallback className="bg-muted text-muted-foreground text-xs">

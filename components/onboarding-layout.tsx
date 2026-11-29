@@ -32,9 +32,12 @@ export function OnboardingLayout({
         )}
 
         <h1 className="text-3xl font-bold text-foreground text-center mb-8">
-          Perfil de Aposta
+          Perfil comportamental
         </h1>
 
+        <p className="mb-5 text-center text-sm text-muted-foreground">
+          Reflita sobre seus hábitos e decisões diante do risco. O resultado é educativo e não constitui diagnóstico clínico.
+        </p>
         <OnboardingProgress currentStep={currentStep} totalSteps={totalSteps} />
 
         {children}

@@ -1,162 +1,133 @@
-"use client"
+﻿"use client"
 
-import { useEffect, useState } from "react"
-import { use } from "react"
+import { use, useEffect, useState } from "react"
 import { Header } from "@/components/header"
 import { MobileNav } from "@/components/mobile-nav"
 import { BackButton } from "@/components/back-button"
-import { api, ApiError, type OddItem, type Recomendacao } from "@/lib/api"
-import { getUsuarioId } from "@/lib/auth"
+import { api, ApiError, type AnalisePartida, type HistoricoModelo } from "@/lib/api"
+import { formatarDataPartida, formatarHorarioPartida } from "@/lib/utils"
 
-interface MatchPageProps {
-  params: Promise<{ slug: string }>
-}
+const numero = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 })
+const percentual = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 2 })
 
-function hora(iso: string | null) {
-  if (!iso) return "--:--"
-  const d = new Date(iso)
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
-}
-
-const riscoCor: Record<string, string> = {
-  BAIXO: "text-green-400",
-  MEDIO: "text-yellow-300",
-  ALTO: "text-red-400",
-}
-
-export default function MatchPage({ params }: MatchPageProps) {
+export default function MatchPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params)
   const partidaId = Number(slug)
-
-  const [rec, setRec] = useState<Recomendacao | null>(null)
-  const [partida, setPartida] = useState<{ time_casa: string; time_fora: string; data: string | null } | null>(null)
-  const [odds, setOdds] = useState<OddItem[]>([])
-  const [carregando, setCarregando] = useState(true)
+  const [analise, setAnalise] = useState<AnalisePartida | null>(null)
   const [erro, setErro] = useState("")
 
   useEffect(() => {
-    if (!partidaId || Number.isNaN(partidaId)) {
+    if (!Number.isSafeInteger(partidaId) || partidaId <= 0) {
       setErro("Partida inválida")
-      setCarregando(false)
       return
     }
-    Promise.all([api.oddsPartida(partidaId), api.recomendacao(partidaId, getUsuarioId())])
-      .then(([o, r]) => {
-        setOdds(o.odds)
-        setPartida({ time_casa: o.partida.time_casa, time_fora: o.partida.time_fora, data: o.partida.data })
-        setRec(r)
+    let ativa = true
+    setAnalise(null)
+    setErro("")
+    api.analisePartida(partidaId)
+      .then((dados) => { if (ativa) setAnalise(dados) })
+      .catch((err) => {
+        if (ativa) setErro(err instanceof ApiError ? err.message : "Falha ao conectar à API")
       })
-      .catch((err) =>
-        setErro(err instanceof ApiError ? err.message : "Falha ao conectar à API")
-      )
-      .finally(() => setCarregando(false))
+    return () => { ativa = false }
   }, [partidaId])
-
-  const porCasaAposta = new Map<string, OddItem[]>()
-  for (const item of odds) {
-    const lista = porCasaAposta.get(item.casa_aposta) ?? []
-    lista.push(item)
-    porCasaAposta.set(item.casa_aposta, lista)
-  }
 
   return (
     <div className="min-h-screen bg-background">
       <Header />
-
-      <main className="px-8 py-8 max-w-4xl mx-auto pb-8">
-        <div className="flex items-center gap-4 mb-4">
-          <BackButton />
-        </div>
-
-        {carregando && <p className="text-muted-foreground text-sm">Carregando...</p>}
-        {erro && <p className="text-destructive text-sm">{erro}</p>}
-
-        {!carregando && !erro && partida && (
-          <div className="space-y-6">
-            <div className="bg-card border border-border rounded-lg p-6">
-              <div className="flex items-center justify-center gap-10">
-                <span className="text-foreground font-semibold text-lg uppercase text-right flex-1">
-                  {partida.time_casa}
-                </span>
-                <div className="flex flex-col items-center">
-                  <span className="text-primary font-bold text-3xl">X</span>
-                  <span className="text-muted-foreground text-sm">{hora(partida.data)}</span>
-                </div>
-                <span className="text-foreground font-semibold text-lg uppercase text-left flex-1">
-                  {partida.time_fora}
-                </span>
-              </div>
-            </div>
-
-            {rec?.melhor_aposta && (
-              <div className="bg-primary/10 border border-primary rounded-lg p-5">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-yellow-300 text-xs uppercase">Melhor aposta</span>
-                  <span className={`text-xs font-medium ${riscoCor[rec.risco] ?? "text-muted-foreground"}`}>
-                    Risco {rec.risco}
-                  </span>
-                </div>
-                <div className="flex items-baseline gap-3 mb-2">
-                  <span className="text-primary text-lg font-semibold">
-                    {rec.melhor_aposta.rotulo}
-                  </span>
-                  <span className="text-foreground text-sm">
-                    odd {rec.melhor_aposta.odd.toFixed(2)} · {rec.melhor_aposta.casa_aposta}
-                  </span>
-                </div>
-                <p className="text-sm text-muted-foreground">{rec.justificativa}</p>
-                <div className="text-xs text-muted-foreground mt-3">
-                  Gols esperados: {rec.gols_esperados.casa.toFixed(2)} x {rec.gols_esperados.fora.toFixed(2)}{" "}
-                  (total {rec.gols_esperados.total.toFixed(2)})
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-4">
-              {Array.from(porCasaAposta.entries()).map(([casaAposta, itensCasa]) => (
-                <CasaApostaCard key={casaAposta} casaAposta={casaAposta} itens={itensCasa} />
-              ))}
-            </div>
-          </div>
-        )}
+      <main className="px-5 sm:px-8 py-8 max-w-4xl mx-auto pb-24">
+        <div className="mb-4"><BackButton /></div>
+        {erro && <p role="alert" className="text-destructive text-sm">{erro}</p>}
+        {!erro && !analise && <p role="status" className="text-muted-foreground text-sm">Carregando análise...</p>}
+        {!erro && analise && <Estudo analise={analise} />}
       </main>
-
       <MobileNav />
     </div>
   )
 }
 
-function CasaApostaCard({ casaAposta, itens }: { casaAposta: string; itens: OddItem[] }) {
-  const h2h = itens.filter((o) => o.mercado === "h2h")
-  const gols = itens.filter((o) => o.mercado === "gols")
-  const handicap = itens.filter((o) => o.mercado === "handicap")
+function Estudo({ analise }: { analise: AnalisePartida }) {
+  const { partida, historico, gols_esperados: gols, probabilidades } = analise
+  const desfechos = [
+    ["h2h_casa", `Vitória de ${partida.time_casa}`],
+    ["h2h_empate", "Empate"],
+    ["h2h_fora", `Vitória de ${partida.time_fora}`],
+  ]
 
   return (
-    <div className="bg-card border border-border rounded-lg p-4">
-      <h3 className="text-foreground font-medium text-sm mb-3 text-center">{casaAposta}</h3>
-      <div className="space-y-4">
-        <OddsSecao titulo="Resultado (1x2)" itens={h2h} />
-        <OddsSecao titulo="Handicap" itens={handicap} />
-        <OddsSecao titulo="Total de gols" itens={gols} />
-      </div>
+    <div className="space-y-6">
+      <section className="bg-card border border-border rounded-lg p-6 text-center">
+        <h1 className="text-lg font-semibold">{partida.time_casa} <span className="text-primary">×</span> {partida.time_fora}</h1>
+        <p className="mt-2 text-sm text-muted-foreground">{formatarDataPartida(partida.data)} · {formatarHorarioPartida(partida.data)}</p>
+      </section>
+
+      <section className="bg-primary/10 border border-primary rounded-lg p-5 space-y-4">
+        <div>
+          <h2 className="text-lg font-semibold">Análise estatística</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Probabilidades e projeções são estimativas geradas por um modelo heurístico. O resultado real é incerto, inclusive para o desfecho com a maior probabilidade estimada.
+          </p>
+        </div>
+        <h3 className="text-sm font-semibold">Probabilidade estimada por desfecho</h3>
+        <dl className="grid gap-2 sm:grid-cols-3">
+          {desfechos.map(([chave, rotulo]) => (
+            <div key={chave} className="bg-card border border-border rounded-md p-3">
+              <dt className="text-sm">{rotulo}</dt>
+              <dd className="text-lg font-semibold text-primary">{percentual.format(probabilidades[chave])}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="text-sm">Gols projetados pelo modelo · Mandante {numero.format(gols.casa)} · Visitante {numero.format(gols.fora)} · Total {numero.format(gols.total)}</p>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <caption className="mb-2 text-left font-semibold">Probabilidades estimadas para o total de gols</caption>
+            <thead><tr><th scope="col">Linha</th><th scope="col">Acima</th><th scope="col">Abaixo</th></tr></thead>
+            <tbody>
+              {[1.5, 2.5, 3.5].map((linha) => (
+                <tr key={linha} className="border-t border-border">
+                  <th scope="row" className="py-2 font-normal">{numero.format(linha)} gols</th>
+                  <td>{percentual.format(probabilidades[`gols_over_${linha}`])}</td>
+                  <td>{percentual.format(probabilidades[`gols_under_${linha}`])}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="bg-card border border-border rounded-lg p-5 space-y-4">
+        <h2 className="text-lg font-semibold">Histórico usado no modelo</h2>
+        <p className="text-sm text-muted-foreground">
+          A plataforma importa calendário e placares da Football-Data.org. O modelo usa os placares completos disponíveis na base, considerando o mandante em casa e o visitante fora. Para partidas com data, só entram jogos anteriores.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Amostra titulo={`${partida.time_casa} em casa`} dados={historico.casa} />
+          <Amostra titulo={`${partida.time_fora} fora`} dados={historico.fora} />
+        </div>
+        <h3 className="text-sm font-semibold">Risco e incerteza</h3>
+        <p className="text-sm text-muted-foreground">
+          O modelo combina a média de gols marcados de cada time com a média de gols sofridos pelo adversário. Amostras pequenas tornam as médias mais sensíveis a placares isolados. Sem histórico, o modelo usa valores de referência ajustados. Lesões, escalações e mudanças recentes de desempenho ficam fora do cálculo.
+        </p>
+        <p className="text-sm text-muted-foreground">Os placares históricos são dados da base. As projeções são cálculos do modelo e as sessões usam fichas virtuais.</p>
+      </section>
     </div>
   )
 }
 
-function OddsSecao({ titulo, itens }: { titulo: string; itens: OddItem[] }) {
-  if (itens.length === 0) return null
-
+function Amostra({ titulo, dados }: { titulo: string; dados: HistoricoModelo }) {
   return (
-    <div>
-      <p className="text-[11px] text-muted-foreground text-center mb-2">{titulo}</p>
-      <div className="space-y-2">
-        {itens.map((o) => (
-          <div key={o.tipo_aposta} className="flex items-center justify-between text-sm">
-            <span className="text-primary">{o.selecao}</span>
-            <span className="text-foreground">{o.odd.toFixed(2)}</span>
-          </div>
-        ))}
-      </div>
+    <div className="rounded-md border border-border p-3 text-sm">
+      <h3 className="font-semibold">{titulo}</h3>
+      <p className="mt-1">{dados.jogos} {dados.jogos === 1 ? "partida" : "partidas"} na amostra</p>
+      {dados.media_marcados !== null && dados.media_sofridos !== null ? (
+        <p className="text-muted-foreground">
+          Gols marcados: {dados.gols_marcados} (média {numero.format(dados.media_marcados)}).
+          Gols sofridos: {dados.gols_sofridos} (média {numero.format(dados.media_sofridos)}).
+        </p>
+      ) : (
+        <p className="text-muted-foreground">Sem placares na amostra. A projeção usa valores de referência do modelo.</p>
+      )}
     </div>
   )
 }
+

@@ -20,9 +20,9 @@ export function CriarBancaScreen({ onCriar, carregando, zerada }: CriarBancaScre
     const s = Number(saldo)
     const sl = Number(stopLoss)
     const m = Number(meta)
-    if (!s || s <= 0) return setErro("Informe um valor de banca válido")
-    if (!m || m <= 0) return setErro("Informe quanto quer ganhar")
-    if (!sl || sl <= 0 || sl >= s) return setErro("A perda limite deve ser maior que 0 e menor que a banca")
+    if (!s || s <= 0) return setErro("O saldo inicial em fichas deve ser maior que zero")
+    if (!m || m <= 0) return setErro("Informe uma meta de ganho em fichas maior que zero")
+    if (!sl || sl <= 0 || sl > s) return setErro("O limite de perda deve ser positivo e não pode superar o saldo inicial")
     await onCriar(s, sl, m)
   }
 
@@ -33,15 +33,18 @@ export function CriarBancaScreen({ onCriar, carregando, zerada }: CriarBancaScre
         className="w-full max-w-md bg-card border border-border rounded-lg p-8 shadow-lg"
       >
         <h2 className="text-xl font-semibold text-primary text-center mb-2">
-          {zerada ? "Banca zerada — abra uma nova" : "Abrir nova banca"}
+          {zerada ? "Carteira encerrada por saldo esgotado" : "Criar carteira de fichas"}
         </h2>
         <p className="text-sm text-muted-foreground text-center mb-6">
-          Defina o valor inicial, sua meta e o stop loss.
+          Defina o saldo inicial, a meta de ganho e o limite de perda da sessão.
+        </p>
+        <p className="text-xs text-center text-amber-500 mb-5">
+          Fichas virtuais para simulação educativa. Não possuem valor monetário.
         </p>
 
-        <Campo label="Valor da banca (R$)" value={saldo} onChange={setSaldo} placeholder="500" />
-        <Campo label="Quero ganhar (R$)" value={meta} onChange={setMeta} placeholder="100" />
-        <Campo label="Aceito perder até (R$)" value={stopLoss} onChange={setStopLoss} placeholder="100" />
+        <Campo label="Saldo inicial (fichas)" value={saldo} onChange={setSaldo} placeholder="Ex.: 100" />
+        <Campo label="Meta de ganho (fichas)" value={meta} onChange={setMeta} />
+        <Campo label="Limite de perda (fichas)" value={stopLoss} onChange={setStopLoss} />
 
         {erro && <p className="text-sm text-destructive mb-3">{erro}</p>}
 
@@ -50,7 +53,7 @@ export function CriarBancaScreen({ onCriar, carregando, zerada }: CriarBancaScre
           disabled={carregando}
           className="w-full bg-primary text-primary-foreground py-3 rounded-md font-medium hover:bg-primary/90 transition-colors disabled:opacity-60"
         >
-          {carregando ? "Criando..." : "Criar banca"}
+          {carregando ? "Criando..." : "Criar carteira"}
         </button>
       </form>
     </div>

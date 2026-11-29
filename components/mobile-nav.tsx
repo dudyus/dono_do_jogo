@@ -11,7 +11,7 @@ export function MobileNav() {
     <nav className="hidden">
       <div className="flex items-center justify-around">
         <MobileNavItem href="/" icon={<Home className="w-5 h-5" />} label="Home" active={pathname === "/"} />
-        <MobileNavItem href="/banca" icon={<Wallet className="w-5 h-5" />} label="Banca" active={pathname === "/banca"} />
+        <MobileNavItem href="/banca" icon={<Wallet className="w-5 h-5" />} label="Carteira" active={pathname === "/banca"} />
         <MobileNavItem href="/historico" icon={<History className="w-5 h-5" />} label="Historico" active={pathname === "/historico"} />
       </div>
     </nav>

@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react"
 import { MatchCard } from "./match-card"
 import { api, ApiError, type PartidaProxima } from "@/lib/api"
-import { getUsuarioId } from "@/lib/auth"
 import { chaveDataPartida, formatarDataPartida } from "@/lib/utils"
 
 function agruparPorDia(partidas: PartidaProxima[]) {
@@ -29,7 +28,7 @@ export function MatchList() {
 
   useEffect(() => {
     api
-      .partidasProximas(10, getUsuarioId())
+      .partidasProximas(10)
       .then((res) => setPartidas(res.partidas))
       .catch((err) =>
         setErro(err instanceof ApiError ? err.message : "Falha ao conectar à API")
@@ -44,7 +43,7 @@ export function MatchList() {
     return <p className="text-destructive text-sm">{erro}</p>
   }
   if (partidas.length === 0) {
-    return <p className="text-muted-foreground text-sm">Nenhuma partida próxima.</p>
+    return <p className="text-muted-foreground text-sm">Nenhuma partida agendada está disponível para estudo.</p>
   }
 
   return (
@@ -62,8 +61,6 @@ export function MatchList() {
                 homeTeam={p.time_casa}
                 awayTeam={p.time_fora}
                 data={p.data}
-                betTip={p.melhor_aposta?.rotulo ?? "Sem recomendação"}
-                risco={p.risco}
               />
             ))}
           </div>

@@ -12,8 +12,8 @@ interface ResultDropdownProps {
 
 const resultOptions: { value: ResultType; label: string; color: string }[] = [
   { value: "em-andamento", label: "Em andamento", color: "bg-yellow-500" },
-  { value: "green", label: "Green", color: "bg-green-500" },
-  { value: "red", label: "Red", color: "bg-red-500" },
+  { value: "green", label: "Ganho", color: "bg-green-500" },
+  { value: "red", label: "Perda", color: "bg-red-500" },
 ]
 
 export function ResultDropdown({ value, onChange }: ResultDropdownProps) {

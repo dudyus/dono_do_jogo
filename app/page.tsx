@@ -7,9 +7,13 @@ export default function Home() {
     <div className="min-h-screen bg-background">
       <Header />
 
-      <main className="max-w-4xl mx-auto px-8 py-6">
+      <main className="max-w-4xl mx-auto px-4 py-6 sm:px-8">
         <div className="mb-6">
-          <h2 className="text-muted-foreground text-sm">Próximas partidas · Premier League</h2>
+          <h1 className="text-2xl font-bold text-foreground">Simulação esportiva</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Estude probabilidades, explore a incerteza dos resultados e reflita sobre decisões de risco com fichas virtuais.
+          </p>
+          <h2 className="mt-6 text-sm font-semibold text-foreground">Partidas disponíveis para estudo</h2>
         </div>
         
         <MatchList />

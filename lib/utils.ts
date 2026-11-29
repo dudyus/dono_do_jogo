@@ -37,8 +37,8 @@ export function chaveDataPartida(iso: string | null): string {
 
 export const RESULTADO_LABEL: Record<string, string> = {
   PENDENTE: "Em andamento",
-  GANHA: "Green",
-  PERDIDA: "Red",
+  GANHA: "Ganho",
+  PERDIDA: "Perda",
   CANCELADA: "Cancelada",
 }
 
@@ -47,4 +47,20 @@ export const RESULTADO_COR: Record<string, string> = {
   GANHA: "bg-green-500/15 text-green-500",
   PERDIDA: "bg-red-500/15 text-red-500",
   CANCELADA: "bg-muted text-muted-foreground",
+}
+
+export const DESFECHOS_MODELO = [
+  ["h2h_casa", "Vitória do mandante"],
+  ["h2h_empate", "Empate"],
+  ["h2h_fora", "Vitória do visitante"],
+  ...[1.5, 2.5, 3.5].flatMap((linha) => [
+    [`gols_over_${linha}`, `Acima de ${linha.toLocaleString("pt-BR")} gols`],
+    [`gols_under_${linha}`, `Abaixo de ${linha.toLocaleString("pt-BR")} gols`],
+  ]),
+]
+
+export function rotuloSelecaoSimulada(tipo: string, partidaId?: number | null) {
+  if (partidaId == null) return tipo
+  const rotulo = DESFECHOS_MODELO.find(([codigo]) => codigo === tipo)?.[1]
+  return rotulo ? `${rotulo} · partida #${partidaId}` : tipo
 }

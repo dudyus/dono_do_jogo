@@ -26,7 +26,7 @@ export default function LoginPage() {
         setErro(res.mensagem || "Email ou senha inválidos")
         return
       }
-      salvarSessao(res.usuario, res.token)
+      salvarSessao(res.usuario, res.token, manterConectado)
       router.push("/")
     } catch (err) {
       setErro(err instanceof ApiError ? err.message : "Falha ao conectar à API")
@@ -36,7 +36,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen grid grid-cols-2">
+    <div className="min-h-screen grid grid-cols-1 md:grid-cols-2">
       <AuthSidebar
         title="Bem vindo de volta!"
         subtitle="Entre na sua conta e continue de onde parou."
@@ -45,7 +45,7 @@ export default function LoginPage() {
         ctaHref="/cadastro"
       />
 
-      <div className="flex flex-col items-center justify-center bg-card p-12">
+      <div className="flex flex-col items-center justify-center bg-card px-5 py-8 sm:p-12">
         <div className="w-full max-w-md">
           <h2 className="text-2xl font-semibold text-primary text-center mb-8">
             Acessar minha conta

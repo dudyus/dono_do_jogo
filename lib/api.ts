@@ -44,9 +44,34 @@ export interface Banca {
   saldo_referencia: number
   meta_diaria: number | null
   stop_loss: number | null
-  status: "ATIVA" | "FECHADA"
+  saldo_comprometido: number
+  saldo_total: number
+  resultado_realizado: number
+  unidade_saldo: "FICHAS" | "LEGADO_MONETARIO"
+  status: "ATIVA" | "ENCERRANDO" | "FECHADA"
   data_criacao: string | null
   data_fechamento: string | null
+  data_encerramento: string | null
+  motivo_encerramento: "META_ATINGIDA" | "LIMITE_PERDA" | "SALDO_ESGOTADO" | "LIMITE_PERDA_E_SALDO_ESGOTADO" | "MANUAL" | null
+}
+
+export interface AnaliseComportamental {
+  aumentos_apos_perdas: number | null
+  maior_exposicao_individual: string | null
+  exposicao_media: string | null
+  maior_sequencia_perdas: number | null
+  maior_exposicao_simultanea: string | null
+  observacoes: string[]
+}
+
+export interface ComparacaoRetrospectiva {
+  resultado_liquido_sessao: string
+  resultado_observado_elegivel: string | null
+  resultado_esperado_elegivel: string | null
+  diferenca_observado_esperado: string | null
+  simulacoes_calculaveis: number
+  simulacoes_sem_dados: number
+  cobertura: string | null
 }
 
 export interface Aposta {
@@ -82,22 +107,38 @@ export interface ApostaMultipla {
   itens: ItemApostaMultipla[]
 }
 
+export interface EstimativaRegistro {
+  multiplicador: string
+  fichas_comprometidas: string | null
+  registrado_em: string
+  probabilidade_estimada: string | null
+  valor_esperado_liquido: string | null
+  motivo_indisponibilidade: string | null
+}
+
+type SimulacaoHistorica<T> = T & { estimativa_registro?: EstimativaRegistro | null }
+
+export type BancaHistorico = Banca & {
+  resultado_final: string
+  apostas_ganhas: number
+  apostas_perdidas: number
+  comparacao_retrospectiva?: ComparacaoRetrospectiva | null
+  analise_comportamental?: AnaliseComportamental | null
+  apostas: SimulacaoHistorica<Aposta>[]
+  multiplas: (SimulacaoHistorica<Omit<ApostaMultipla, "itens">> & {
+    itens: SimulacaoHistorica<ItemApostaMultipla>[]
+  })[]
+}
+
 export interface BancaFlags {
   atingiu_meta: boolean
   atingiu_stop: boolean
   zerada: boolean
-}
-
-export interface MelhorAposta {
-  tipo_aposta: string
-  mercado: string
-  selecao: string
-  odd: number
-  casa_aposta: string
-  prob_modelo: number
-  prob_implicita: number
-  edge: number
-  rotulo: string
+  saldo_disponivel_zerado: boolean
+  saldo_comprometido: number
+  resultado_realizado: number
+  status: Banca["status"]
+  motivo_encerramento: Banca["motivo_encerramento"]
 }
 
 export interface PartidaProxima {
@@ -108,28 +149,21 @@ export interface PartidaProxima {
   rodada: number | null
   gols_casa: number | null
   gols_fora: number | null
-  melhor_aposta: MelhorAposta | null
-  risco: string
 }
 
-export interface OddItem {
-  tipo_aposta: string
-  mercado: string
-  selecao: string
-  odd: number
-  casa_aposta: string
+export interface HistoricoModelo {
+  jogos: number
+  gols_marcados: number
+  gols_sofridos: number
+  media_marcados: number | null
+  media_sofridos: number | null
 }
 
-export interface Recomendacao {
-  partida_id: number
-  time_casa: string
-  time_fora: string
+export interface AnalisePartida {
+  partida: PartidaProxima
   gols_esperados: { casa: number; fora: number; total: number }
   probabilidades: Record<string, number>
-  melhor_aposta: MelhorAposta | null
-  risco: string
-  justificativa: string
-  odds: OddItem[]
+  historico: { casa: HistoricoModelo; fora: HistoricoModelo }
 }
 
 export interface Usuario {
@@ -210,50 +244,26 @@ export const api = {
     request<ResultadoAnamnese>(`/anamnese/resultado/${anamneseId}`),
 
   bancaAtiva: (usuarioId: number) =>
-    request<{ banca: Banca | null; apostas?: Aposta[]; multiplas?: ApostaMultipla[]; flags?: BancaFlags }>(
+    request<{ banca: Banca | null; suporta_estimativa_registro?: boolean; apostas?: Aposta[]; multiplas?: ApostaMultipla[]; flags?: BancaFlags }>(
       `/banca/ativa/${usuarioId}`
     ),
 
   criarBanca: (data: {
     usuario_id: number
     saldo_inicial: number
-    stop_loss?: number | null
-    meta_diaria?: number | null
+    stop_loss: number
+    meta_diaria: number
   }) =>
     request<{ banca: Banca; flags: BancaFlags }>("/banca", {
       method: "POST",
       body: JSON.stringify(data),
     }),
 
-  editarBanca: (bancaId: number, data: { stop_loss?: number; meta_diaria?: number }) =>
-    request<{ banca: Banca; flags: BancaFlags }>(`/banca/${bancaId}`, {
-      method: "PATCH",
-      body: JSON.stringify(data),
-    }),
-
-  depositarBanca: (bancaId: number, valor: number) =>
-    request<{ banca: Banca }>(`/banca/${bancaId}/depositar`, {
-      method: "POST",
-      body: JSON.stringify({ valor }),
-    }),
-
-  sacarBanca: (bancaId: number, valor: number) =>
-    request<{ banca: Banca }>(`/banca/${bancaId}/sacar`, {
-      method: "POST",
-      body: JSON.stringify({ valor }),
-    }),
-
   fecharBanca: (bancaId: number) =>
-    request<{ banca: Banca }>(`/banca/${bancaId}/fechar`, { method: "POST" }),
+    request<{ banca: Banca; flags: BancaFlags }>(`/banca/${bancaId}/fechar`, { method: "POST" }),
 
   historicoBancas: (usuarioId: number) =>
-    request<{ historico: (Banca & {
-      resultado_final: string
-      apostas_ganhas: number
-      apostas_perdidas: number
-      apostas: Aposta[]
-      multiplas: ApostaMultipla[]
-    })[] }>(`/banca/historico/${usuarioId}`),
+    request<{ historico: BancaHistorico[] }>(`/banca/historico/${usuarioId}`),
 
   criarAposta: (data: {
     banca_id: number
@@ -303,18 +313,9 @@ export const api = {
       { method: "PATCH", body: JSON.stringify({ resultado }) }
     ),
 
-  partidasProximas: (limite = 10, usuarioId?: number | null) =>
-    request<{ partidas: PartidaProxima[] }>(
-      `/partidas/proximas?limite=${limite}${usuarioId ? `&usuario_id=${usuarioId}` : ""}`
-    ),
+  partidasProximas: (limite = 10) =>
+    request<{ partidas: PartidaProxima[] }>(`/partidas/proximas?limite=${limite}`),
 
-  oddsPartida: (partidaId: number) =>
-    request<{ partida: PartidaProxima; odds: OddItem[] }>(
-      `/partidas/${partidaId}/odds`
-    ),
-
-  recomendacao: (partidaId: number, usuarioId?: number | null) =>
-    request<Recomendacao>(
-      `/partidas/${partidaId}/recomendacao${usuarioId ? `?usuario_id=${usuarioId}` : ""}`
-    ),
+  analisePartida: (partidaId: number) =>
+    request<AnalisePartida>(`/partidas/${partidaId}/analise`),
 }

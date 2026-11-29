@@ -28,7 +28,7 @@ export default function CadastroPage() {
     setCarregando(true)
     try {
       const res = await api.cadastro(nome, email, senha)
-      salvarSessao({ id: res.id, nome: res.nome, email: res.email, foto_perfil: null, perfil_risco: null }, res.token)
+      salvarSessao({ id: res.id, nome: res.nome, email: res.email, foto_perfil: null, perfil_risco: null }, res.token, manterConectado)
       router.push("/onboarding")
     } catch (err) {
       setErro(err instanceof ApiError ? err.message : "Falha ao conectar à API")
@@ -38,7 +38,7 @@ export default function CadastroPage() {
   }
 
   return (
-    <div className="min-h-screen grid grid-cols-2">
+    <div className="min-h-screen grid grid-cols-1 md:grid-cols-2">
       <AuthSidebar
         title="Comece agora mesmo!"
         subtitle="Crie sua conta e aproveite os recursos da nossa plataforma"
@@ -47,7 +47,7 @@ export default function CadastroPage() {
         ctaHref="/login"
       />
 
-      <div className="flex flex-col items-center justify-center bg-card p-12">
+      <div className="flex flex-col items-center justify-center bg-card px-5 py-8 sm:p-12">
         <div className="w-full max-w-md">
           <h2 className="text-2xl font-semibold text-primary text-center mb-8">
             Criar minha conta
